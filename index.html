@@ -1,0 +1,306 @@
+export const inventory = {
+  slots: new Array(9).fill(null)
+};
+
+export function addItem(type, amount = 1){
+  for(const slot of inventory.slots){
+    if(slot && slot.type === type){
+      slot.amount += amount;
+      return;
+    }
+  }
+
+  for(let i=0;i<inventory.slots.length;i++){
+    if(!inventory.slots[i]){
+      inventory.slots[i] = { type, amount };
+      return;
+    }
+  }
+}import { inventory } from "./inventory.js";
+
+export function initInventoryUI(){
+  const bar = document.createElement("div");
+  bar.id = "hotbar";
+  document.body.appendChild(bar);
+
+  const style = document.createElement("style");
+  style.textContent = `
+    #hotbar {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 6px;
+    }
+    .slot {
+      width: 40px;
+      height: 40px;
+      border: 2px solid white;
+      background: rgba(0,0,0,0.5);
+      color: white;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      font-size:12px;
+    }
+  `;
+  document.head.appendChild(style);
+
+  updateInventoryUI();
+}
+
+export function updateInventoryUI(){
+  const bar = document.getElementById("hotbar");
+  bar.innerHTML = "";
+
+  inventory.slots.forEach(slot=>{
+    const d = document.createElement("div");
+    d.className = "slot";
+    if(slot) d.textContent = slot.type[0].toUpperCase()+":"+slot.amount;
+    bar.appendChild(d);
+  });
+}import { addItem } from "./inventory.js";
+import { updateInventoryUI } from "./inventoryUI.js";
+
+if(hit){
+  const type = hit.object.userData.type || "grass";
+  addItem(type,1);
+  updateInventoryUI();
+
+  scene.remove(hit.object);
+  blocks.splice(blocks.indexOf(hit.object),1);
+}top.userData.type = "grass";
+dirt.userData.type = "dirt";
+stone.userData.type = "stone";import { initInventoryUI } from "./inventoryUI.js";
+initInventoryUI();// ===== PARTE 2 — COLOCAR BLOCOS + SELEÇÃO DE SLOT =====// selectSlot.js
+import { inventory } from "./inventory.js";
+
+export let selectedSlot = 0;
+
+window.addEventListener("keydown", e => {
+  if (e.code.startsWith("Digit")) {
+    const n = parseInt(e.code.replace("Digit","")) - 1;
+    if (n >= 0 && n < inventory.slots.length) selectedSlot = n;
+  }
+});// placeBlock.js
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+import { camera, scene } from "./scene.js";
+import { blocks } from "./world.js";
+import { inventory } from "./inventory.js";
+import { selectedSlot } from "./selectSlot.js";
+import { updateInventoryUI } from "./inventoryUI.js";
+import { materials } from "./materials.js";
+
+const ray = new THREE.Raycaster();
+const geo = new THREE.BoxGeometry(1,1,1);
+
+window.addEventListener("contextmenu", e => e.preventDefault());
+window.addEventListener("mousedown", e => {
+  if (e.button !== 2) return;
+
+  const slot = inventory.slots[selectedSlot];
+  if (!slot) return;
+
+  ray.setFromCamera({x:0,y:0}, camera);
+  const hit = ray.intersectObjects(blocks)[0];
+  if (!hit) return;
+
+  const normal = hit.face.normal;
+  const pos = hit.object.position.clone().add(normal);
+
+  const mesh = new THREE.Mesh(geo, materials[slot.type]);
+  mesh.position.copy(pos);
+  mesh.userData.type = slot.type;
+
+  scene.add(mesh);
+  blocks.push(mesh);
+
+  slot.amount--;
+  if (slot.amount <= 0) inventory.slots[selectedSlot] = null;
+  updateInventoryUI();
+});// materials.js
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+
+export const materials = {
+  grass: new THREE.MeshLambertMaterial({color:0x3cb043}),
+  dirt: new THREE.MeshLambertMaterial({color:0x8b5a2b}),
+  stone: new THREE.MeshLambertMaterial({color:0x888888})
+};// main.js (adicione)
+import "./selectSlot.js";
+import "./placeBlock.js";// ===== PARTE 3 — CRAFTING SIMPLES =====// recipes.js
+export const recipes = [
+  { input:{ dirt:2 }, output:{ grass:1 } },
+  { input:{ stone:3 }, output:{ dirt:1 } }
+];// crafting.js
+import { inventory } from "./inventory.js";
+import { recipes } from "./recipes.js";
+import { updateInventoryUI } from "./inventoryUI.js";
+
+export function craft(){
+  for(const r of recipes){
+    if(hasItems(r.input)){
+      removeItems(r.input);
+      giveItems(r.output);
+      updateInventoryUI();
+      return;
+    }
+  }
+}
+
+function hasItems(req){
+  for(const t in req){
+    let total = 0;
+    inventory.slots.forEach(s=>{
+      if(s && s.type===t) total+=s.amount;
+    });
+    if(total < req[t]) return false;
+  }
+  return true;
+}
+
+function removeItems(req){
+  for(const t in req){
+    let left = req[t];
+    for(const s of inventory.slots){
+      if(s && s.type===t){
+        const take = Math.min(s.amount,left);
+        s.amount -= take;
+        left -= take;
+        if(s.amount<=0) inventory.slots[inventory.slots.indexOf(s)] = null;
+        if(left<=0) break;
+      }
+    }
+  }
+}
+
+function giveItems(out){
+  for(const t in out){
+    for(let i=0;i<inventory.slots.length;i++){
+      if(!inventory.slots[i]){
+        inventory.slots[i] = {type:t, amount:out[t]};
+        return;
+      }
+    }
+  }
+}// main.js (adicione)
+import { craft } from "./crafting.js";
+window.addEventListener("keydown", e=>{
+  if(e.key==="c") craft();
+});// ===== PARTE 4 — ÁGUA + NATAÇÃO =====// water.js
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+import { scene } from "./scene.js";
+
+const geo = new THREE.BoxGeometry(1,1,1);
+const mat = new THREE.MeshLambertMaterial({
+  color:0x3399ff, transparent:true, opacity:0.6
+});
+
+export const waterBlocks = [];
+
+export function createWater(x,y,z){
+  const w = new THREE.Mesh(geo,mat);
+  w.position.set(x,y,z);
+  w.userData.type="water";
+  scene.add(w);
+  waterBlocks.push(w);
+}// swim.js
+import { camera } from "./scene.js";
+import { waterBlocks } from "./water.js";
+
+export let swimming = false;
+
+export function checkSwim(){
+  swimming = false;
+  waterBlocks.forEach(w=>{
+    if(camera.position.distanceTo(w.position)<1.2){
+      swimming = true;
+    }
+  });
+}// player.js (adicione)
+import { swimming, checkSwim } from "./swim.js";
+
+checkSwim();
+if(swimming){
+  if(keys["Space"]) camera.position.y += 0.05;
+}// ===== PARTE 5 — LAVA =====// lava.js
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+import { scene } from "./scene.js";
+
+const geo = new THREE.BoxGeometry(1,1,1);
+const mat = new THREE.MeshLambertMaterial({
+  color:0xff3300, emissive:0xaa0000
+});
+
+export const lavaBlocks = [];
+
+export function createLava(x,y,z){
+  const l = new THREE.Mesh(geo,mat);
+  l.position.set(x,y,z);
+  scene.add(l);
+  lavaBlocks.push(l);
+}// lavaDamage.js
+import { camera } from "./scene.js";
+import { lavaBlocks } from "./lava.js";
+import { damage } from "./health.js";
+
+export function checkLava(){
+  lavaBlocks.forEach(l=>{
+    if(camera.position.distanceTo(l.position)<1.2){
+      damage(0.1);
+    }
+  });
+}// main.js (adicione no loop)
+import { checkLava } from "./lavaDamage.js";
+checkLava();// ===== PARTE 6 — MORTE + RESPAWN =====// health.js (completo)
+import { camera } from "./scene.js";
+
+export const health = { max:20, value:20 };
+
+export function damage(a){
+  health.value -= a;
+  if(health.value<=0) die();
+  updateBar();
+}
+
+function die(){
+  health.value = health.max;
+  camera.position.set(0,5,0);
+}
+
+function updateBar(){
+  document.getElementById("health").style.width =
+    (health.value/health.max*100)+"%";
+}// ===== PARTE 7 — SALVAMENTO DE MUNDO =====// saveWorld.js
+import { blocks } from "./world.js";
+
+export function saveWorld(){
+  const data = blocks.map(b=>({
+    x:b.position.x,
+    y:b.position.y,
+    z:b.position.z,
+    type:b.userData.type
+  }));
+  localStorage.setItem("world",JSON.stringify(data));
+}// loadWorld.js
+import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.158/build/three.module.js";
+import { scene } from "./scene.js";
+import { blocks } from "./world.js";
+import { materials } from "./materials.js";
+
+const geo = new THREE.BoxGeometry(1,1,1);
+const saved = localStorage.getItem("world");
+
+if(saved){
+  JSON.parse(saved).forEach(b=>{
+    const m = new THREE.Mesh(geo, materials[b.type]);
+    m.position.set(b.x,b.y,b.z);
+    m.userData.type = b.type;
+    scene.add(m);
+    blocks.push(m);
+  });
+}// main.js (adicione)
+import { saveWorld } from "./saveWorld.js";
+window.addEventListener("keydown", e=>{
+  if(e.key==="p") saveWorld();
+});
